@@ -49,6 +49,17 @@ export function createAnalyzer({ llm, config }) {
     },
 
     /**
+     * Calibration from a photo of a hand beside a ruler. One paid call, and it
+     * writes no food entry.
+     */
+    async measurePhotos(imageBuffers, hint) {
+      const jpegs = await Promise.all(
+        imageBuffers.map((buffer) => downscaleToJpeg(buffer, config.photoMaxEdge)),
+      );
+      return llm.measureFromImages(jpegs, hint); // PAID — exactly one call
+    },
+
+    /**
      * /edit. The row keeps its original `source` and timestamp — a correction
      * changes the numbers, not when the meal happened or how it was captured.
      */

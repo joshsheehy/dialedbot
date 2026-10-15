@@ -35,6 +35,13 @@ const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
 
 const REFERENCE_KEY = 'size_reference';
 
+/**
+ * grammY does not match commands in captions — a photo captioned "/reference"
+ * is an ordinary photo as far as bot.command() is concerned, and without this
+ * it falls through and gets analysed as food. Detect it on the caption instead.
+ */
+const CALIBRATION_CAPTION = /^\/(reference|calibrate)(@\w+)?\b/i;
+
 // The Fix button asks a question carrying the entry id. The user's reply to it
 // is routed as a correction instead of a new meal, so ids never need typing.
 const FIX_PROMPT = (id, label) => `Correcting #${id} — ${label}\n\nWhat should I change?`;
@@ -159,8 +166,10 @@ export function createBot({ config, queries, analyzer }) {
           : [
               'No size references set. Photos fall back to generic averages.',
               '',
-              'Measure a couple of things you often have in frame and tell me, e.g.',
-              '/reference my palm is 9cm across, my fist is 9cm tall, my dinner plate is 26cm',
+              'Easiest: photograph your hand flat next to a tape measure and send it with',
+              '/reference as the caption — I will read the ruler and save the numbers.',
+              '',
+              'Or type them: /reference my palm is 9cm across, my dinner plate is 26cm',
               '',
               'Then put a hand next to the plate when you shoot and portions get far more accurate.',
             ].join('\n'),
@@ -402,8 +411,46 @@ export function createBot({ config, queries, analyzer }) {
         buffers.push(await downloadTelegramFile(ctx, size.file_id, config.telegramBotToken));
       }
 
+      // A photo captioned /reference is a calibration shot, not a meal.
+      if (caption && CALIBRATION_CAPTION.test(caption)) {
+        const hint = caption.replace(CALIBRATION_CAPTION, '').trim() || null;
+        const measured = await analyzer.measurePhotos(buffers, hint);
+        if (!measured) {
+          await ctx.reply(
+            "I couldn't read the ruler in that photo. Get the markings in focus and in the same plane as your hand, then send it again — or just type the numbers: /reference my palm is 8.7cm across",
+          );
+          return;
+        }
+        queries.setSetting(REFERENCE_KEY, measured);
+        await ctx.reply(
+          [
+            'Measured from your photo and saved:',
+            measured,
+            '',
+            'Photos will now be sized against this. If a number looks wrong, correct it with',
+            '/reference <the right numbers>.',
+          ].join('\n'),
+        );
+        return;
+      }
+
       const reference = queries.getSetting(REFERENCE_KEY);
       const result = await analyzer.analyzePhotos(buffers, caption, reference);
+
+      // No food in frame — a calibration shot, a mis-send, or something the
+      // model could not identify. Say so rather than writing a 0 kcal row that
+      // pads the meal count.
+      if (result.items.length === 0 && result.kcal === 0) {
+        await ctx.reply(
+          [
+            "I couldn't find any food in that photo, so I haven't logged anything.",
+            result.assumptions ? `\n${result.assumptions}` : '',
+            '\nIf that was a hand-measuring shot, caption it /reference and send it again.',
+          ].join(''),
+        );
+        return;
+      }
+
       const fallbackLabel = buffers.length > 1 ? `(${buffers.length} photos)` : '(photo)';
       await logAndReply(ctx, result, caption ?? fallbackLabel);
     } catch (error) {

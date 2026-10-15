@@ -202,6 +202,31 @@ function describeItems(items) {
     .join('; ');
 }
 
+/**
+ * Reading a ruler in a photo is a perception task, not a nutrition one, so it
+ * gets its own prompt and returns plain measurements rather than the macro JSON.
+ */
+const MEASURE_SYSTEM_PROMPT = [
+  'You read measurements off photographs.',
+  '',
+  'The photo contains a ruler or tape measure next to a hand, and possibly other',
+  'objects such as a plate. Read the scale carefully — note whether it is marked in',
+  'inches or centimetres, and convert to centimetres.',
+  '',
+  'Measure whatever is useful as a future size reference, typically:',
+  '- palm width across the knuckles, thumb excluded',
+  '- hand length from wrist crease to fingertip',
+  '- any plate or bowl diameter visible',
+  '',
+  'Reply with ONLY the measurements as one short line of plain text, in this style:',
+  'palm 8.7cm across, hand 19cm wrist to fingertip, dinner plate 26cm',
+  '',
+  'Use centimetres. If you cannot read the scale clearly, reply with exactly:',
+  'UNREADABLE',
+  '',
+  'No prose, no explanation, no markdown.',
+].join('\n');
+
 export function createLlm(apiKey, { textModel, photoModel }) {
   const client = new Anthropic({
     apiKey,
@@ -246,7 +271,48 @@ export function createLlm(apiKey, { textModel, photoModel }) {
     return normalizeResult(extractJsonObject(text));
   }
 
+  /** Like request(), but the answer is free text rather than the macro JSON. */
+  async function requestText(content, { model, system }) {
+    const message = await client.messages.create({
+      model,
+      max_tokens: 300,
+      system,
+      messages: [{ role: 'user', content }],
+    });
+    return message.content
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text)
+      .join('')
+      .trim();
+  }
+
   return {
+    /**
+     * Read size references off a photo of a hand beside a ruler. Returns the
+     * measurements as text, or null when the scale could not be read.
+     */
+    async measureFromImages(jpegBuffers, hint) {
+      const blocks = jpegBuffers.map((buffer) => ({
+        type: 'image',
+        source: { type: 'base64', media_type: 'image/jpeg', data: buffer.toString('base64') },
+      }));
+      blocks.push({
+        type: 'text',
+        text: hint
+          ? `Read the measurements from this photo. The user added: "${hint}"`
+          : 'Read the measurements from this photo.',
+      });
+
+      const text = await requestText(blocks, {
+        model: photoModel,
+        system: MEASURE_SYSTEM_PROMPT,
+      });
+
+      const cleaned = text.replace(/^["'`]+|["'`]+$/g, '').trim();
+      if (!cleaned || /^UNREADABLE$/i.test(cleaned)) return null;
+      return cleaned.slice(0, 300);
+    },
+
     /**
      * Modes 1 and 2. One prompt serves both: the system prompt tells the model
      * to reach for a chain's published values when it recognises the item and

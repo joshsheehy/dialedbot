@@ -49,9 +49,15 @@ supplies real-world sizes for hands, cutlery and tableware to measure against,
 and requires the scale reference used and any uncertainty to appear in
 `assumptions` rather than be hidden.
 
-**Scale references.** `/reference my palm is 9cm across, my dinner plate is 26cm`
-stores your own measurements, which are then preferred over the generic
-averages. Put a hand next to the plate when shooting and portions become far
+**Scale references.** Photograph your hand flat beside a tape measure and send
+it captioned `/reference` — the bot reads the ruler and saves the measurements.
+Typing them works too: `/reference my palm is 9cm across, my dinner plate is
+26cm`. Either way they are preferred over the generic averages.
+
+Note that grammY does not match commands in captions, so a photo captioned
+`/reference` is an ordinary photo to `bot.command()`. The caption is matched
+explicitly in the photo handler instead; without that the shot falls through and
+is analysed as food. Put a hand next to the plate when shooting and portions become far
 more accurate — portion size is the single largest error source, and nothing in
 a photo conveys it unless something of known size is in frame.
 
@@ -93,7 +99,7 @@ you correct any of them.
 | `/undo` | Delete the most recent entry |
 | `/delete <id>` | Delete a specific entry |
 | `/edit <id> <correction>` | Re-estimate an entry and update it in place |
-| `/reference` | Save your hand/plate sizes so photo portions are judged against them |
+| `/reference` | Size calibration — send a photo of your hand by a ruler, or type the numbers |
 | `/export` | URL + token for the Apple Health Shortcut |
 | `/help` | Usage reminder |
 
