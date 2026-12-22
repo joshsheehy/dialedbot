@@ -14,6 +14,7 @@ import {
   HELP_TEXT,
 } from './format.js';
 import { groupRepeats, LOOKBACK_ROWS } from './repeats.js';
+import { parseWhen } from './when.js';
 
 const FRIENDLY_ERROR =
   "Sorry — I couldn't work that one out. Try rephrasing it, or send it again in a moment.";
@@ -220,6 +221,17 @@ export function createBot({ config, queries, analyzer }) {
       return;
     }
 
+    // A time in the correction moves the entry. If that is all it says, no model call.
+    const when = parseWhen(correction, config.timeZone);
+    if (when.ts != null) {
+      queries.setEntryTime(config.authorizedChatId, id, when.ts);
+      if (!when.text) {
+        await ctx.reply(`Moved #${id} to ${whenText(when.ts)}.`, { reply_markup: entryKeyboard(id) });
+        return;
+      }
+      correction = when.text;
+    }
+
     await ctx.replyWithChatAction('typing').catch(() => {});
     try {
       let previousItems = [];
@@ -324,6 +336,7 @@ export function createBot({ config, queries, analyzer }) {
         protein_g: row.protein_g,
         carbs_g: row.carbs_g,
         fat_g: row.fat_g,
+        caffeine_mg: row.caffeine_mg,
         estimated: Boolean(row.estimated),
         // The original run's assumptions are not persisted, so state plainly
         // what this entry is rather than falling back to generic wording.
@@ -361,15 +374,19 @@ export function createBot({ config, queries, analyzer }) {
 
   // ---- Logging meals ------------------------------------------------------
 
-  async function logAndReply(ctx, result, rawInput) {
+  const whenText = (ts) =>
+    `${formatLocalDate(config.timeZone, new Date(ts))}, ${formatLocalTime(config.timeZone, new Date(ts))}`;
+
+  async function logAndReply(ctx, result, rawInput, eatenAt = null) {
     const id = queries.addEntry({
       chatId: config.authorizedChatId,
-      ts: Date.now(),
+      ts: eatenAt ?? Date.now(),
       source: result.source,
       rawInput,
       result,
     });
-    await ctx.reply(formatMealReply({ id, result, totals: today().totals }), {
+    const whenLabel = eatenAt ? whenText(eatenAt) : null;
+    await ctx.reply(formatMealReply({ id, result, totals: today().totals, whenLabel }), {
       reply_markup: entryKeyboard(id),
     });
   }
@@ -392,8 +409,9 @@ export function createBot({ config, queries, analyzer }) {
 
     await ctx.replyWithChatAction('typing').catch(() => {});
     try {
-      const result = await analyzer.analyzeText(text);
-      await logAndReply(ctx, result, text);
+      const when = parseWhen(text, config.timeZone);
+      const result = await analyzer.analyzeText(when.text || text);
+      await logAndReply(ctx, result, when.text || text, when.ts);
     } catch (error) {
       console.error('[bot] text analysis failed:', error);
       await ctx.reply(FRIENDLY_ERROR);
@@ -435,7 +453,9 @@ export function createBot({ config, queries, analyzer }) {
       }
 
       const reference = queries.getSetting(REFERENCE_KEY);
-      const result = await analyzer.analyzePhotos(buffers, caption, reference);
+      const when = parseWhen(caption ?? '', config.timeZone);
+      const note = when.text || null;
+      const result = await analyzer.analyzePhotos(buffers, note, reference);
 
       // No food in frame — a calibration shot, a mis-send, or something the
       // model could not identify. Say so rather than writing a 0 kcal row that
@@ -452,7 +472,7 @@ export function createBot({ config, queries, analyzer }) {
       }
 
       const fallbackLabel = buffers.length > 1 ? `(${buffers.length} photos)` : '(photo)';
-      await logAndReply(ctx, result, caption ?? fallbackLabel);
+      await logAndReply(ctx, result, note ?? fallbackLabel, when.ts);
     } catch (error) {
       console.error('[bot] photo analysis failed:', error);
       await ctx.reply(FRIENDLY_ERROR);

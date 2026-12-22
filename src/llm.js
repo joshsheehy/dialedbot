@@ -18,9 +18,12 @@ const TEXT_SYSTEM_PROMPT = [
   'description and typical preparation, and say that instead.',
   '',
   'Use realistic portion sizes and account for cooking fats, sauces, and dressings.',
+  'Give caffeine_mg for every item: your best estimate for coffee, tea, soda, energy drinks,',
+  'pre-workout, caffeine pills, chocolate and nootropic blends, and 0 for everything else.',
+  'A caffeine pill or black coffee on its own is a valid entry with near-zero calories.',
   '',
   'Respond with ONLY a single JSON object matching this shape, and nothing else:',
-  '{"items":[{"name":string,"grams":number|null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number}],',
+  '{"items":[{"name":string,"grams":number|null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"caffeine_mg":number}],',
   '"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"estimated":boolean,"assumptions":string}',
   '',
   'The top-level kcal/protein_g/carbs_g/fat_g are the sums across items.',
@@ -72,9 +75,12 @@ const PHOTO_SYSTEM_PROMPT = [
   'source of error, and the user can then add a reference object and retake it.',
   '',
   'Account for cooking fats, oils, sauces and dressings you can see.',
+  'Give caffeine_mg for every item: your best estimate for coffee, tea, soda, energy drinks,',
+  'pre-workout, caffeine pills, chocolate and nootropic blends, and 0 for everything else.',
+  'A caffeine pill or black coffee on its own is a valid entry with near-zero calories.',
   '',
   'Respond with ONLY a single JSON object matching this shape, and nothing else:',
-  '{"items":[{"name":string,"grams":number|null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number}],',
+  '{"items":[{"name":string,"grams":number|null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"caffeine_mg":number}],',
   '"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"estimated":boolean,"assumptions":string}',
   '',
   'The top-level kcal/protein_g/carbs_g/fat_g are the sums across items.',
@@ -102,8 +108,9 @@ const OUTPUT_SCHEMA = {
           protein_g: { type: 'number' },
           carbs_g: { type: 'number' },
           fat_g: { type: 'number' },
+          caffeine_mg: { type: 'number' },
         },
-        required: ['name', 'grams', 'kcal', 'protein_g', 'carbs_g', 'fat_g'],
+        required: ['name', 'grams', 'kcal', 'protein_g', 'carbs_g', 'fat_g', 'caffeine_mg'],
         additionalProperties: false,
       },
     },
@@ -153,6 +160,7 @@ export function normalizeResult(parsed) {
       protein_g: num(item.protein_g),
       carbs_g: num(item.carbs_g),
       fat_g: num(item.fat_g),
+      caffeine_mg: num(item.caffeine_mg),
     }));
 
   // Item sums are more trustworthy than a separately-generated total; only use
@@ -185,6 +193,7 @@ export function normalizeResult(parsed) {
     protein_g: num(totals.protein_g),
     carbs_g: num(totals.carbs_g),
     fat_g: num(totals.fat_g),
+    caffeine_mg: num(items.reduce((sum, item) => sum + item.caffeine_mg, 0)),
     // Every number now comes from the model, so every row is an estimate.
     estimated: true,
     assumptions,
@@ -197,7 +206,8 @@ function describeItems(items) {
   return items
     .map((item) => {
       const grams = item.grams ? `, ${item.grams}g` : '';
-      return `${item.name}${grams}: ${Math.round(item.kcal)} kcal, ${Math.round(item.protein_g)}P/${Math.round(item.carbs_g)}C/${Math.round(item.fat_g)}F`;
+      const caffeine = item.caffeine_mg ? `, ${Math.round(item.caffeine_mg)}mg caffeine` : '';
+      return `${item.name}${grams}: ${Math.round(item.kcal)} kcal, ${Math.round(item.protein_g)}P/${Math.round(item.carbs_g)}C/${Math.round(item.fat_g)}F${caffeine}`;
     })
     .join('; ');
 }

@@ -151,6 +151,14 @@ logs it as a *new meal* — the bot has no way to know it was meant as an edit.
 Replying to a Fix prompt is unambiguous, which is why Fix is a button rather
 than an instruction to type `/edit`.
 
+## Caffeine and late logging
+
+Every item carries `caffeine_mg` (an estimate), shown in replies, `/today`, the
+21:00 summary and `/export`. Add a time to log something after the fact — "coffee
+at 7am", "lunch at 12:30", "dinner at 9pm yesterday", or `/edit 42 at 7am` to
+move an entry. Parsed locally (`src/when.js`), so it costs nothing. Caffeine is
+not written to Apple Health by the Shortcut.
+
 ## Apple Health / WHOOP
 
 HealthKit has no server API — only code running on the device can write to it —

@@ -77,13 +77,19 @@ export function openDb(dbPath) {
     );
   `);
 
+  // Added after launch: older databases get the column, existing rows read 0.
+  const columns = db.prepare('PRAGMA table_info(food_log)').all();
+  if (!columns.some((column) => column.name === 'caffeine_mg')) {
+    db.exec('ALTER TABLE food_log ADD COLUMN caffeine_mg REAL NOT NULL DEFAULT 0');
+  }
+
   return db;
 }
 
 export function createQueries(db) {
   const insert = db.prepare(`
-    INSERT INTO food_log (chat_id, ts, source, raw_input, items_json, kcal, protein_g, carbs_g, fat_g, estimated)
-    VALUES (@chat_id, @ts, @source, @raw_input, @items_json, @kcal, @protein_g, @carbs_g, @fat_g, @estimated)
+    INSERT INTO food_log (chat_id, ts, source, raw_input, items_json, kcal, protein_g, carbs_g, fat_g, estimated, caffeine_mg)
+    VALUES (@chat_id, @ts, @source, @raw_input, @items_json, @kcal, @protein_g, @carbs_g, @fat_g, @estimated, @caffeine_mg)
   `);
 
   const sumRange = db.prepare(`
@@ -93,6 +99,7 @@ export function createQueries(db) {
       COALESCE(SUM(protein_g), 0)   AS protein_g,
       COALESCE(SUM(carbs_g), 0)     AS carbs_g,
       COALESCE(SUM(fat_g), 0)       AS fat_g,
+      COALESCE(SUM(caffeine_mg), 0) AS caffeine_mg,
       COALESCE(SUM(estimated), 0)   AS estimated_count
     FROM food_log
     WHERE chat_id = ? AND ts >= ? AND ts < ?
@@ -122,9 +129,12 @@ export function createQueries(db) {
   const updateById = db.prepare(`
     UPDATE food_log
     SET raw_input = @raw_input, items_json = @items_json, kcal = @kcal,
-        protein_g = @protein_g, carbs_g = @carbs_g, fat_g = @fat_g, estimated = @estimated
+        protein_g = @protein_g, carbs_g = @carbs_g, fat_g = @fat_g, estimated = @estimated,
+        caffeine_mg = @caffeine_mg
     WHERE id = @id
   `);
+
+  const setTime = db.prepare('UPDATE food_log SET ts = ? WHERE id = ? AND chat_id = ?');
 
   const readSetting = db.prepare('SELECT value FROM settings WHERE key = ?');
   const writeSetting = db.prepare(`
@@ -156,6 +166,7 @@ export function createQueries(db) {
         carbs_g: result.carbs_g,
         fat_g: result.fat_g,
         estimated: result.estimated ? 1 : 0,
+        caffeine_mg: result.caffeine_mg ?? 0,
       });
       return Number(info.lastInsertRowid);
     },
@@ -169,6 +180,7 @@ export function createQueries(db) {
         protein_g: row.protein_g,
         carbs_g: row.carbs_g,
         fat_g: row.fat_g,
+        caffeine_mg: row.caffeine_mg,
         estimatedCount: row.estimated_count,
       };
     },
@@ -199,7 +211,13 @@ export function createQueries(db) {
         carbs_g: result.carbs_g,
         fat_g: result.fat_g,
         estimated: result.estimated ? 1 : 0,
+        caffeine_mg: result.caffeine_mg ?? 0,
       });
+    },
+
+    /** Move an entry to when it was actually eaten. */
+    setEntryTime(chatId, id, ts) {
+      setTime.run(ts, id, String(chatId));
     },
 
     /** Delete one entry by id, scoped to the chat. Returns the row, or null. */

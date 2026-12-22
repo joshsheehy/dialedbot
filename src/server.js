@@ -89,6 +89,7 @@ function handleExport({ config, queries, url, req, res }) {
     protein_g: Math.round(totals.protein_g),
     carbs_g: Math.round(totals.carbs_g),
     fat_g: Math.round(totals.fat_g),
+    caffeine_mg: Math.round(totals.caffeine_mg),
     // Per-meal rows, for a Shortcut that wants real timestamps instead of one
     // daily lump.
     entries: rows.map((row) => {
@@ -108,6 +109,7 @@ function handleExport({ config, queries, url, req, res }) {
         protein_g: Math.round(row.protein_g),
         carbs_g: Math.round(row.carbs_g),
         fat_g: Math.round(row.fat_g),
+        caffeine_mg: Math.round(row.caffeine_mg),
       };
     }),
   };

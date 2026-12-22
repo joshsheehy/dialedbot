@@ -7,9 +7,13 @@ function macros(totals) {
   return `${n(totals.kcal)} kcal · ${n(totals.protein_g)}P / ${n(totals.carbs_g)}C / ${n(totals.fat_g)}F`;
 }
 
+function caffeine(totals) {
+  return totals.caffeine_mg >= 1 ? ` · ${n(totals.caffeine_mg)}mg caffeine` : '';
+}
+
 function itemLine(item) {
   const grams = item.grams ? ` — ${n(item.grams)}g` : '';
-  return `• ${item.name}${grams}: ${macros(item)}`;
+  return `• ${item.name}${grams}: ${macros(item)}${caffeine(item)}`;
 }
 
 function mealCount(count) {
@@ -42,7 +46,7 @@ export function describeRow(row) {
 }
 
 /** Reply sent immediately after a meal is logged. */
-export function formatMealReply({ id, result, totals }) {
+export function formatMealReply({ id, result, totals, whenLabel }) {
   const lines = [];
 
   if (result.items.length) {
@@ -52,9 +56,10 @@ export function formatMealReply({ id, result, totals }) {
   }
 
   lines.push('');
-  lines.push(`Meal: ${macros(result)}`);
+  lines.push(`Meal: ${macros(result)}${caffeine(result)}`);
   lines.push(assumptionLine(result));
-  lines.push(`Today: ${macros(totals)} · ${mealCount(totals.meals)}`);
+  if (whenLabel) lines.push(`Logged for ${whenLabel}`);
+  lines.push(`Today: ${macros(totals)}${caffeine(totals)} · ${mealCount(totals.meals)}`);
   lines.push('');
   lines.push(`#${id}`);
 
@@ -72,9 +77,9 @@ export function formatEditReply({ id, result, totals }) {
   }
 
   lines.push('');
-  lines.push(`Meal: ${macros(result)}`);
+  lines.push(`Meal: ${macros(result)}${caffeine(result)}`);
   lines.push(assumptionLine(result));
-  lines.push(`Today: ${macros(totals)} · ${mealCount(totals.meals)}`);
+  lines.push(`Today: ${macros(totals)}${caffeine(totals)} · ${mealCount(totals.meals)}`);
 
   return lines.join('\n');
 }
@@ -85,7 +90,7 @@ export function formatTodayReply(totals, entries, dateLabel) {
 
   const lines = [
     dateLabel,
-    `${macros(totals)}`,
+    `${macros(totals)}${caffeine(totals)}`,
     `${mealCount(totals.meals)} logged`,
     '',
   ];
@@ -169,6 +174,7 @@ export function formatDailySummary(totals, dateLabel) {
     `Protein: ${n(totals.protein_g)}g`,
     `Carbs:   ${n(totals.carbs_g)}g`,
     `Fat:     ${n(totals.fat_g)}g`,
+    ...(totals.caffeine_mg >= 1 ? [`Caffeine: ${n(totals.caffeine_mg)}mg`] : []),
     '',
     `${mealCount(totals.meals)} logged`,
     'All figures are estimates.',
@@ -190,6 +196,8 @@ export const HELP_TEXT = [
   'Text — "200g chicken breast and a cup of white rice"',
   'Restaurant — "chicken bowl from Chipotle with rice, black beans, guac"',
   'Photo — send a picture (several angles at once = one meal, more accurate)',
+  'Caffeine — "black coffee", "200mg caffeine pill", "pre-workout"',
+  'Logging late — add a time: "coffee at 7am", "lunch at 12:30", "dinner at 9pm yesterday"',
   '',
   'For better numbers: put a hand, fork or plate in frame for scale, and send',
   'the picture as a FILE rather than a photo to keep full resolution.',
@@ -204,6 +212,7 @@ export const HELP_TEXT = [
   '/undo — delete the most recent entry',
   '/delete <id> — delete a specific entry',
   '/edit <id> <correction> — re-estimate an entry',
+  '/edit <id> at 7am — only move its time (free)',
   '',
   'Every figure is an estimate. Each reply shows what I assumed so you can correct it.',
 ].join('\n');
