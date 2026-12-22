@@ -26,10 +26,15 @@ function classifySource(text) {
 
 export function createAnalyzer({ llm, config }) {
   return {
-    /** Modes 1 and 2 — identical routing, they only differ in the stored `source`. */
-    async analyzeText(text) {
-      const result = await llm.estimateFromText(text); // PAID — exactly one call
-      return { ...result, source: classifySource(text) };
+    /**
+     * Modes 1 and 2. One paid call, however many meals the message holds.
+     */
+    async analyzeMessage(message, nowLabel) {
+      const entries = await llm.estimateEntries(message, nowLabel); // PAID — exactly one call
+      return entries.map((entry) => ({
+        ...entry,
+        source: classifySource(entry.text || message),
+      }));
     },
 
     /**

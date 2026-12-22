@@ -44,15 +44,33 @@ export function parseWhen(text, timeZone, now = new Date()) {
   const today = localYmd(timeZone, now);
   const at = (dayShift, hour) =>
     wallClockToUtc(timeZone, today.year, today.month, today.day + dayShift, hour, minute);
-  const days = yesterday ? [-1] : [0, -1];
-  const past = days
-    .flatMap((day) => hours.map((hour) => at(day, hour)))
-    // A few minutes of grace for "at 12:30" typed at 12:28.
-    .filter((ts) => ts <= now.getTime() + 10 * 60_000);
-  const ts = Math.max(...past);
+  // Always today unless "yesterday" is said, even if the time is still to come.
+  const candidates = hours.map((hour) => at(yesterday ? -1 : 0, hour));
+  // A few minutes of grace for "at 12:30" typed at 12:28.
+  const past = candidates.filter((ts) => ts <= now.getTime() + 10 * 60_000);
+  const ts = past.length ? Math.max(...past) : Math.min(...candidates);
 
   const rest = `${input.slice(0, match.index)} ${input.slice(match.index + whole.length)}`
     .replace(/\s+/g, ' ')
     .trim();
   return { ts, text: rest };
+}
+
+/**
+ * Timestamp for an entry the model split out of a message: `time` is "HH:MM"
+ * (24h) or null, `yesterday` only when the user said so. Returns null for
+ * "now". A "yesterday" with no time is filed at noon.
+ */
+export function entryTime(timeZone, { time, yesterday }, now = new Date()) {
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(time ?? '').trim());
+  if (!match && !yesterday) return null;
+  const today = localYmd(timeZone, now);
+  return wallClockToUtc(
+    timeZone,
+    today.year,
+    today.month,
+    today.day - (yesterday ? 1 : 0),
+    match ? Number(match[1]) : 12,
+    match ? Number(match[2]) : 0,
+  );
 }

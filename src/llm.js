@@ -6,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
  * one more. The DB-only paths (/today, /undo, the 21:00 summary) cost nothing.
  */
 
-const MAX_TOKENS = 2048;
+const MAX_TOKENS = 6000; // one message can now hold a whole day
 
 const TEXT_SYSTEM_PROMPT = [
   'You are a nutrition estimator for a personal food log.',
@@ -32,6 +32,32 @@ const TEXT_SYSTEM_PROMPT = [
   'e.g. "assumed ~6oz cooked chicken breast, 1 tbsp oil" or "Chipotle published values, assumed',
   'white rice and no cheese". Be specific about quantities so the user can correct you.',
   'Keep it under 200 characters. Never leave it empty or null.',
+  '',
+  'No prose, no markdown, no code fences.',
+].join(' ');
+
+/** A typed message can cover several meals and drinks at different times. */
+const ENTRIES_SYSTEM_PROMPT = [
+  TEXT_SYSTEM_PROMPT.slice(0, TEXT_SYSTEM_PROMPT.indexOf('Respond with ONLY')),
+  'The message may describe more than one occasion. Return one entry per occasion.',
+  'Start a new entry only when the user gives a different time, a different day, or names a',
+  'different meal (breakfast, lunch, dinner). Things had together stay in ONE entry.',
+  'Never drop an item and never count one twice. "another one" repeats the earlier item.',
+  '',
+  'For each entry:',
+  '- "time": 24-hour "HH:MM" only if the user stated a clock time (or noon/midnight) for it,',
+  '  otherwise null. Never guess a time from a meal name. If am/pm is missing, pick the one',
+  '  that fits the food and is not later than the current time.',
+  '- "yesterday": true only if the user said that entry was yesterday or last night. An',
+  '  unstated day is today, even if the time is later than the current time.',
+  '- "text": the user\'s own words for that entry, without the time.',
+  '- "items" and "assumptions" as above, for that entry only.',
+  'If the message contains no food or drink, return an empty "entries" array.',
+  '',
+  'Respond with ONLY a single JSON object matching this shape, and nothing else:',
+  '{"entries":[{"time":string|null,"yesterday":boolean,"text":string,',
+  '"items":[{"name":string,"grams":number|null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"caffeine_mg":number}],',
+  '"assumptions":string}]}',
   '',
   'No prose, no markdown, no code fences.',
 ].join(' ');
@@ -126,6 +152,41 @@ const OUTPUT_SCHEMA = {
   required: ['items', 'kcal', 'protein_g', 'carbs_g', 'fat_g', 'estimated', 'assumptions'],
   additionalProperties: false,
 };
+
+const ENTRIES_SCHEMA = {
+  type: 'object',
+  properties: {
+    entries: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          time: { type: ['string', 'null'] },
+          yesterday: { type: 'boolean' },
+          text: { type: 'string' },
+          items: OUTPUT_SCHEMA.properties.items,
+          assumptions: { type: ['string', 'null'] },
+        },
+        required: ['time', 'yesterday', 'text', 'items', 'assumptions'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['entries'],
+  additionalProperties: false,
+};
+
+export function normalizeEntries(parsed) {
+  if (!Array.isArray(parsed?.entries)) throw new Error('no entries array in model response');
+  return parsed.entries
+    .map((entry) => ({
+      ...normalizeResult(entry),
+      time: typeof entry?.time === 'string' ? entry.time : null,
+      yesterday: entry?.yesterday === true,
+      text: typeof entry?.text === 'string' ? entry.text.slice(0, 500) : '',
+    }))
+    .filter((entry) => entry.items.length > 0);
+}
 
 // Set once if the account/model rejects output_config, so we never re-probe.
 // A rejected request is not billed, so this costs nothing when it happens.
@@ -244,7 +305,10 @@ export function createLlm(apiKey, { textModel, photoModel }) {
     maxRetries: 1,
   });
 
-  async function request(content, { model, system }) {
+  async function request(
+    content,
+    { model, system, schema = OUTPUT_SCHEMA, normalize = normalizeResult },
+  ) {
     const params = {
       model,
       max_tokens: MAX_TOKENS,
@@ -257,7 +321,7 @@ export function createLlm(apiKey, { textModel, photoModel }) {
       try {
         message = await client.messages.create({
           ...params,
-          output_config: { format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
+          output_config: { format: { type: 'json_schema', schema } },
         });
       } catch (error) {
         const rejectsOutputConfig =
@@ -278,7 +342,7 @@ export function createLlm(apiKey, { textModel, photoModel }) {
       .join('')
       .trim();
 
-    return normalizeResult(extractJsonObject(text));
+    return normalize(extractJsonObject(text));
   }
 
   /** Like request(), but the answer is free text rather than the macro JSON. */
@@ -324,14 +388,18 @@ export function createLlm(apiKey, { textModel, photoModel }) {
     },
 
     /**
-     * Modes 1 and 2. One prompt serves both: the system prompt tells the model
-     * to reach for a chain's published values when it recognises the item and
-     * to estimate from the description otherwise.
+     * Modes 1 and 2. One prompt serves both: it reaches for a chain's published
+     * values when it recognises the item and estimates otherwise.
      */
-    estimateFromText(description) {
+    estimateEntries(message, nowLabel) {
       return request(
-        [{ type: 'text', text: `Estimate the nutrition for this meal:\n\n${description}` }],
-        { model: textModel, system: TEXT_SYSTEM_PROMPT },
+        [{ type: 'text', text: `Current local time: ${nowLabel}\n\nLog this:\n\n${message}` }],
+        {
+          model: textModel,
+          system: ENTRIES_SYSTEM_PROMPT,
+          schema: ENTRIES_SCHEMA,
+          normalize: normalizeEntries,
+        },
       );
     },
 

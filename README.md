@@ -155,8 +155,9 @@ than an instruction to type `/edit`.
 
 Every item carries `caffeine_mg` (an estimate), shown in replies, `/today`, the
 21:00 summary and `/export`. Add a time to log something after the fact — "coffee
-at 7am", "lunch at 12:30", "dinner at 9pm yesterday", or `/edit 42 at 7am` to
-move an entry. Parsed locally (`src/when.js`), so it costs nothing. Caffeine is
+at 7am", or several at once: "coffee at 7am and a sandwich at noon". One call
+splits a message into entries. Everything goes on today unless you say
+"yesterday". `/edit 42 at 7am` moves an entry and is free. Caffeine is
 not written to Apple Health by the Shortcut.
 
 ## Apple Health / WHOOP

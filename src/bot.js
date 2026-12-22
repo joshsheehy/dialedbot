@@ -14,7 +14,7 @@ import {
   HELP_TEXT,
 } from './format.js';
 import { groupRepeats, LOOKBACK_ROWS } from './repeats.js';
-import { parseWhen } from './when.js';
+import { entryTime, parseWhen } from './when.js';
 
 const FRIENDLY_ERROR =
   "Sorry — I couldn't work that one out. Try rephrasing it, or send it again in a moment.";
@@ -385,7 +385,10 @@ export function createBot({ config, queries, analyzer }) {
       rawInput,
       result,
     });
-    const whenLabel = eatenAt ? whenText(eatenAt) : null;
+    let whenLabel = eatenAt ? whenText(eatenAt) : null;
+    if (eatenAt > Date.now() + 10 * 60_000) {
+      whenLabel += ` — that is later than now. If you meant yesterday, tap ✏️ Fix and send "at ${formatLocalTime(config.timeZone, new Date(eatenAt))} yesterday".`;
+    }
     await ctx.reply(formatMealReply({ id, result, totals: today().totals, whenLabel }), {
       reply_markup: entryKeyboard(id),
     });
@@ -409,9 +412,19 @@ export function createBot({ config, queries, analyzer }) {
 
     await ctx.replyWithChatAction('typing').catch(() => {});
     try {
-      const when = parseWhen(text, config.timeZone);
-      const result = await analyzer.analyzeText(when.text || text);
-      await logAndReply(ctx, result, when.text || text, when.ts);
+      const now = new Date();
+      const entries = await analyzer.analyzeMessage(text, whenText(now.getTime()));
+      if (!entries.length) {
+        await ctx.reply("I didn't find any food or drink in that, so nothing was logged.");
+        return;
+      }
+      // Oldest first, so the replies read in the order things happened.
+      const timed = entries
+        .map((entry) => ({ entry, ts: entryTime(config.timeZone, entry, now) }))
+        .sort((a, b) => (a.ts ?? now.getTime()) - (b.ts ?? now.getTime()));
+      for (const { entry, ts } of timed) {
+        await logAndReply(ctx, entry, entry.text || text, ts);
+      }
     } catch (error) {
       console.error('[bot] text analysis failed:', error);
       await ctx.reply(FRIENDLY_ERROR);
