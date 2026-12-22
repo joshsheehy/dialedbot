@@ -71,6 +71,15 @@ export function openDb(dbPath) {
     -- Small key/value store for per-user settings, e.g. the size references
     -- used to judge portions from photos. Separate table so food_log's shape
     -- is untouched.
+    -- Pain and weight check-ins; the newest value for a day wins.
+    CREATE TABLE IF NOT EXISTS checkin (
+      id      INTEGER PRIMARY KEY AUTOINCREMENT,
+      chat_id TEXT NOT NULL,
+      ts      INTEGER NOT NULL,
+      kind    TEXT NOT NULL,
+      value   REAL NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS settings (
       key   TEXT PRIMARY KEY,
       value TEXT
@@ -135,6 +144,11 @@ export function createQueries(db) {
   `);
 
   const setTime = db.prepare('UPDATE food_log SET ts = ? WHERE id = ? AND chat_id = ?');
+
+  const addCheckin = db.prepare('INSERT INTO checkin (chat_id, ts, kind, value) VALUES (?, ?, ?, ?)');
+  const checkinRange = db.prepare(
+    'SELECT kind, value FROM checkin WHERE chat_id = ? AND ts >= ? AND ts < ? ORDER BY ts ASC, id ASC',
+  );
 
   const readSetting = db.prepare('SELECT value FROM settings WHERE key = ?');
   const writeSetting = db.prepare(`
@@ -213,6 +227,17 @@ export function createQueries(db) {
         estimated: result.estimated ? 1 : 0,
         caffeine_mg: result.caffeine_mg ?? 0,
       });
+    },
+
+    addCheckins(chatId, ts, entries) {
+      for (const { kind, value } of entries) addCheckin.run(String(chatId), ts, kind, value);
+    },
+
+    /** { pain_achilles: 3, weight_lb: 178 } for a range; the latest value wins. */
+    checkinsForRange(chatId, start, end) {
+      return Object.fromEntries(
+        checkinRange.all(String(chatId), start, end).map((row) => [row.kind, row.value]),
+      );
     },
 
     /** Move an entry to when it was actually eaten. */

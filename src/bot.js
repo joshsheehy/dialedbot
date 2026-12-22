@@ -15,6 +15,7 @@ import {
 } from './format.js';
 import { groupRepeats, LOOKBACK_ROWS } from './repeats.js';
 import { entryTime, parseWhen } from './when.js';
+import { CHECKIN_HELP, parseCheckin } from './checkin.js';
 
 const FRIENDLY_ERROR =
   "Sorry — I couldn't work that one out. Try rephrasing it, or send it again in a moment.";
@@ -394,6 +395,23 @@ export function createBot({ config, queries, analyzer }) {
     });
   }
 
+  /** Pain and weight. DB only. Returns false when the text is not a check-in. */
+  async function logCheckin(ctx, text) {
+    const parsed = parseCheckin(text);
+    if (!parsed) return false;
+    const ts = Date.now() - (parsed.yesterday ? 86_400_000 : 0);
+    queries.addCheckins(config.authorizedChatId, ts, parsed.entries);
+    const summary = parsed.entries
+      .map(({ kind, value }) => (kind === 'weight_lb' ? `weight ${value} lb` : `${kind.slice(5)} ${value}`))
+      .join(', ');
+    await ctx.reply(`Saved for ${formatLocalDate(config.timeZone, new Date(ts))}: ${summary}`);
+    return true;
+  }
+
+  bot.command(['pain', 'weight'], async (ctx) => {
+    if (!(await logCheckin(ctx, ctx.message.text.replace(/@\w+/, '')))) await ctx.reply(CHECKIN_HELP);
+  });
+
   // Modes 1 and 2: one paid claude-haiku-4-5 call.
   bot.on('message:text', async (ctx) => {
     const text = ctx.message.text.trim();
@@ -408,6 +426,13 @@ export function createBot({ config, queries, analyzer }) {
         await applyCorrection(ctx, Number(fixing[1]), text);
         return;
       }
+    }
+
+    if (await logCheckin(ctx, text)) return;
+    // "pain ..." or "weight ..." that could not be read must not be sent off as food.
+    if (/^(pain|weight)\b/i.test(text)) {
+      await ctx.reply(CHECKIN_HELP);
+      return;
     }
 
     await ctx.replyWithChatAction('typing').catch(() => {});

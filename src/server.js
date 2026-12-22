@@ -80,6 +80,7 @@ function handleExport({ config, queries, url, req, res }) {
   const rows = queries.entriesForRange(config.authorizedChatId, start, end);
 
   const pad = (n) => String(n).padStart(2, '0');
+  const checkins = queries.checkinsForRange(config.authorizedChatId, start, end);
   const body = {
     date: `${ymd.year}-${pad(ymd.month)}-${pad(ymd.day)}`,
     timezone: config.timeZone,
@@ -90,6 +91,7 @@ function handleExport({ config, queries, url, req, res }) {
     carbs_g: Math.round(totals.carbs_g),
     fat_g: Math.round(totals.fat_g),
     caffeine_mg: Math.round(totals.caffeine_mg),
+    checkins,
     // Per-meal rows, for a Shortcut that wants real timestamps instead of one
     // daily lump.
     entries: rows.map((row) => {

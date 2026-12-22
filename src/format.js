@@ -206,6 +206,8 @@ export const HELP_TEXT = [
   'Every reply has Fix, Again and Delete buttons — tap them, no typing needed.',
   '',
   '/recent — your usual meals; tap one to re-log it free and instantly',
+  '"pain achilles 3 shoulder 0 wrist 1" or "pain 0" — daily pain, 0 to 10 (free)',
+  '"weight 178" — body weight in pounds (free)',
   '/reference — size calibration. Photograph your hand next to a tape measure',
   '             and caption it /reference, or type the numbers in.',
   '/export — URL + token for the Apple Health Shortcut',

@@ -17,7 +17,11 @@ export function startDailySummary({ bot, queries, config }) {
         const now = new Date();
         const { start, end } = localDayRange(config.timeZone, now);
         const totals = queries.totalsForRange(config.authorizedChatId, start, end);
-        const text = formatDailySummary(totals, formatLocalDate(config.timeZone, now));
+        let text = formatDailySummary(totals, formatLocalDate(config.timeZone, now));
+        const checkins = queries.checkinsForRange(config.authorizedChatId, start, end);
+        if (!Object.keys(checkins).some((kind) => kind.startsWith('pain_'))) {
+          text += '\n\nPain check? e.g. "pain achilles 2 shoulder 0 wrist 0" or "pain 0"';
+        }
         await bot.api.sendMessage(config.authorizedChatId, text);
       } catch (error) {
         console.error('[summary] failed to send daily summary:', error);
