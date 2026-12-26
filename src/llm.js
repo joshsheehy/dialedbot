@@ -8,6 +8,12 @@ import Anthropic from '@anthropic-ai/sdk';
 
 const MAX_TOKENS = 6000; // one message can now hold a whole day
 
+/** Drinks and foods the user has most days, so they log the same every time. */
+const USUALS =
+  "The user's usuals: a double-shot americano (hot or iced) has exactly 150mg caffeine, " +
+  'each. An americano with no shot count given is a double. A caffeine amount the user ' +
+  'states always wins.';
+
 const TEXT_SYSTEM_PROMPT = [
   'You are a nutrition estimator for a personal food log.',
   'Break the meal into individual food items and give calories and macros for each.',
@@ -21,6 +27,7 @@ const TEXT_SYSTEM_PROMPT = [
   'Give caffeine_mg for every item: your best estimate for coffee, tea, soda, energy drinks,',
   'pre-workout, caffeine pills, chocolate and nootropic blends, and 0 for everything else.',
   'A caffeine pill or black coffee on its own is a valid entry with near-zero calories.',
+  USUALS,
   '',
   'Respond with ONLY a single JSON object matching this shape, and nothing else:',
   '{"items":[{"name":string,"grams":number|null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"caffeine_mg":number}],',
@@ -104,6 +111,7 @@ const PHOTO_SYSTEM_PROMPT = [
   'Give caffeine_mg for every item: your best estimate for coffee, tea, soda, energy drinks,',
   'pre-workout, caffeine pills, chocolate and nootropic blends, and 0 for everything else.',
   'A caffeine pill or black coffee on its own is a valid entry with near-zero calories.',
+  USUALS,
   '',
   'Respond with ONLY a single JSON object matching this shape, and nothing else:',
   '{"items":[{"name":string,"grams":number|null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"caffeine_mg":number}],',
